@@ -1,6 +1,7 @@
 (proxy_log_format) {
-    # need to use X-Forwarded-For if it exists -- see https://caddyserver.com/docs/caddyfile/matchers (remote_ip) and https://developers.cloudflare.com/support/troubleshooting/restoring-visitor-ips/restoring-original-visitor-ips/
-    format transform `{request>headers>X-Forwarded-For>[0]:request>remote_ip} - {user_id} [{ts}] "{request>method} {request>uri} {request>proto}" {status} {size} "{request>headers>Referer>[0]}" "{request>headers>User-Agent>[0]}"` {
+    # client_ip is CF-Connecting-IP when the peer is a Cloudflare edge, else the peer address.
+    # Don't use X-Forwarded-For here: its first entry is whatever the client sent.
+    format transform `{request>client_ip} - {user_id} [{ts}] "{request>method} {request>uri} {request>proto}" {status} {size} "{request>headers>Referer>[0]}" "{request>headers>User-Agent>[0]}"` {
         time_format "02/Jan/2006:15:04:05 -0700"
     }
 }
@@ -14,6 +15,10 @@
 {
     servers {
         protocols h1 h2
+        # Trust forwarded client IP headers only from Cloudflare's published ranges,
+        # fetched by the caddy-cloudflare-ip module and refreshed every 12h.
+        # Only one trusted_proxies source takes effect; a second line replaces the first.
+        # The dev Caddyfile has no trusted proxies, since dev has no Cloudflare in front.
         # https://caddy.community/t/trusted-proxies-with-cloudflare-my-solution/16124/6
         trusted_proxies cloudflare {
             interval 12h
@@ -40,6 +45,10 @@ service1.example.com {
         }
     }
 
+    # To pass the client IP to a backend that trusts X-Real-IP from Caddy only:
+    # reverse_proxy host.docker.internal:8080 {
+    #     header_up X-Real-IP {client_ip}
+    # }
     reverse_proxy host.docker.internal:8080
 }
 
